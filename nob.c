@@ -10,7 +10,5 @@ int main(int argc, char **argv)
     nob_cmd_append(&cmd, "-o", "serve");
     nob_cmd_append(&cmd, "serve.c");
     if (!nob_cmd_run(&cmd)) return 1;
-    nob_cmd_append(&cmd, "./serve", "6767");
-    if (!nob_cmd_run(&cmd)) return 1;
     return 0;
 }

@@ -9,10 +9,16 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <errno.h>
+#define VECTORS_IMPLEMENTATION_
+#include "vectors.h"
 
+const size_t usleep_time = 100 * 1000;
 const size_t max_request_len = 4096;
 const size_t max_method_len = 8;
 const size_t max_path_len = 512;
+// hopefully you don't name your folders with these two names
+const char *here_sp = "c3515iya25l035lo870ashgj721";
+const char *parent_sp = "guhagjagugbnngvagahagaaaahg19aiowrt";
 const char *response404 = "HTTP/1.0 404 not found\r\nContent-Type: text/html\r\n\r\n<h1>this page is not for you</h1>\n";
 
 char *content_type(const char *suffix)
@@ -48,6 +54,8 @@ int main(int argc, char **argv)
 
     if (listen(server, 10) == -1) { perror("listen"); exit(78); }
     printf("listening on port %d...\n", port);
+    char here[max_path_len];
+    sprintf(here, ".");
     while (1) {
         int client = accept(server, NULL, NULL);
         if (client < 0) { perror("accept"); continue; }
@@ -58,37 +66,98 @@ int main(int argc, char **argv)
         if (strstr(request_path, "/..") != NULL) { write(client, response404, strlen(response404)); close(client); continue; }
 
         char response_path[max_path_len];
-        bool request_root = strcmp(request_path, "/") == 0;
-        const size_t response_path_len = sprintf(response_path, ".%s", request_root ? "/index.html" : request_path);
-        response_path[response_path_len] = '\0';
-        char *qm = strrchr(response_path, '?');
-        if (qm != NULL) *qm = '\0';
-        FILE *fp = fopen(response_path, "rb");
-        if (!fp && errno == ENOENT) {
-            if (request_root) {
-                printf("regular file index.html does not exist; TODO\n");   
-            } else printf("warning: %s does not exist, skipping\n", response_path);
-            close(client);
-            continue;
-        } else if (!fp) { perror("fopen"); close(client); continue; }
+        FILE *fp;
+        bool skip_index_check = strcmp(here_sp, request_path + 1) == 0 || strcmp(parent_sp, request_path + 1) == 0;
+        if (!skip_index_check) {
+            size_t response_path_len = sprintf(response_path, "%s%s%s", here, request_path, "/index.html");
+            response_path[response_path_len] = '\0';
+            char *qm = strrchr(response_path, '?');
+            if (qm != NULL) *qm = '\0';
+            fp = fopen(response_path, "rb");
+            if (!fp) {
+                if (errno != ENOENT && errno != ENOTDIR) {
+                    perror("fopen");
+                    close(client);
+                    continue;
+                }
+                response_path_len = sprintf(response_path, "%s%s", here, strcmp(request_path, "/") == 0 ? "" : request_path);
+                response_path[response_path_len] = '\0';
+                char *qm = strrchr(response_path, '?');
+                if (qm != NULL) *qm = '\0';
+            }
+            fp = fopen(response_path, "rb");
+            if (!fp) {
+                if (errno == ENOENT) printf("warning: %s does not exist, skipping\n", response_path);
+                else perror("fopen");
+                close(client);
+                continue;
+            }
+        } else {
+            if (strcmp(here_sp, request_path + 1) == 0) {
+                sprintf(response_path, "%s", here);
+            } else {
+                char *parent_pos = strrchr(here, '/');
+                if (parent_pos != NULL) *parent_pos = '\0';
+                sprintf(response_path, "%s", here);
+            }
+        }
+
         struct stat statbuf;
-        if (stat(response_path, &statbuf) == -1) { perror("stat"); fclose(fp); close(client); continue; }
+        if (stat(response_path, &statbuf) == -1) { perror("stat"); if (!skip_index_check) fclose(fp); close(client); continue; }
         if (!S_ISREG(statbuf.st_mode)) {
-            if (request_root) {
-                printf("regular file index.html does not exist; TODO\n");
-            } else printf("warning: %s exists but is not a regular file, skipping\n", response_path);
-            fclose(fp);
+            DIR *dir = opendir(response_path);
+            if (!dir) { perror("opendir"); close(client); continue; }
+            char **ls = NULL;
+            size_t content_size = 0;
+            errno = 0;
+            struct dirent *entry = readdir(dir);
+            while (entry != NULL && errno == 0) {
+                content_size += 32 + 2 * strlen(entry->d_name);
+                vec_push(ls, strdup(entry->d_name));
+                entry = readdir(dir);
+            }
+            if (errno != 0) { perror("readdir"); close(client); vec_liberate(ls); closedir(dir); continue; }
+            char *content = malloc(content_size + 1);
+            if (!content) { perror("malloc"); close(client); vec_liberate(ls); closedir(dir); continue; }
+            size_t content_len = 0;
+            size_t ls_len = vec_len(ls);
+            for (size_t i = 0; i < ls_len; ++i) {
+                const char *link;
+                if (strcmp(ls[i], ".") == 0) link = here_sp;
+                else if (strcmp(ls[i], "..") == 0) link = parent_sp;
+                else link = ls[i];
+                content_len += sprintf(content + content_len,
+                                       "<a href=\"%s\">%s<br></a>\r\n",
+                                       link, ls[i]);
+            }
+            content[content_len] = '\0';
+            char header[256];
+            int header_len = sprintf(header,
+                                     "HTTP/1.0 200 OK\r\n"
+                                     "Content-Type: text/html; charset=utf-8\r\n"
+                                     "Content-Length: %zu\r\n"
+                                     "\r\n",
+                                     content_len);
+            if (write(client, header, header_len) == -1) { perror("write"); close(client); vec_liberate(ls); free(content); closedir(dir); continue; }
+            if (write(client, content, content_len) == -1) { perror("write"); close(client); vec_liberate(ls); free(content); closedir(dir); continue; }
+            sprintf(here, "%s", response_path);
+            printf("here: %s\n", here);
+            vec_liberate(ls);
+            if (!skip_index_check) fclose(fp);
             close(client);
+            free(content);
+            usleep(usleep_time);
             continue;
         }
+
+        // if skip_index_check is true, below is not reached, and fp is guaranteed to be initialized
         char *content = malloc(statbuf.st_size + 1);
         if (!content) { perror("malloc"); fclose(fp); close(client); continue; }
         size_t content_size= fread(content, sizeof(char), statbuf.st_size / sizeof(char), fp);
         fclose(fp);
-        if (content_size == 0) { printf("warning: failed to read %s, or it is an empty file, closing the connection", response_path); close(client); free(content);continue; }
+        if (content_size == 0) { printf("warning: failed to read %s, or it is an empty file, closing the connection\n", response_path); close(client); free(content);continue; }
         content[content_size] = '\0';
         char *suffix = strrchr(response_path, '.');
-        //printf("%s\n", content_type(suffix));
         char header[256];
         int header_len = sprintf(header,
                                  "HTTP/1.0 200 OK\r\n"
@@ -100,6 +169,7 @@ int main(int argc, char **argv)
         if (write(client, content, content_size) == -1) { perror("write"); close(client); free(content); continue; }
         close(client);
         free(content);
+        usleep(usleep_time);
         continue;
     }
     return 0;
