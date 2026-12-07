@@ -39,6 +39,7 @@ int main(int argc, char **argv)
     if (argc == 1) { fprintf(stderr, "error: please specify the port\nusage: serve [port]\n"); exit(67); }
     else if (argc > 2) { fprintf(stderr, "error: please only specify one port to serve at one time\nusage: serve [port]\n"); exit(67); }
     int port = atoi(argv[1]);
+    if (port == 0) { fprintf(stderr, "error: invalid port number\n"); exit(67); }
     
     int server = socket(AF_INET, SOCK_STREAM, 0);
     if (server == -1) { perror("socket"); exit(91); }
