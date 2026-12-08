@@ -65,6 +65,8 @@ int main(int argc, char **argv)
         if (sscanf(request, "%7s %255s", request_method, request_path) != 2) { printf("warning: failed to parse the request, closing the connection"); close(client); continue; }
         printf("request from client: %s %s\n", request_method, request_path);
         if (strstr(request_path, "/..") != NULL) { write(client, response404, strlen(response404)); close(client); continue; }
+        char *qm = strrchr(request_path, '?');
+        if (qm != NULL) *qm = '\0';
 
         char response_path[max_path_len];
         FILE *fp;
@@ -72,8 +74,6 @@ int main(int argc, char **argv)
         if (!skip_index_check) {
             size_t response_path_len = sprintf(response_path, "%s%s%s", here, request_path, "/index.html");
             response_path[response_path_len] = '\0';
-            char *qm = strrchr(response_path, '?');
-            if (qm != NULL) *qm = '\0';
             fp = fopen(response_path, "rb");
             if (!fp) {
                 if (errno != ENOENT && errno != ENOTDIR) {
@@ -83,8 +83,6 @@ int main(int argc, char **argv)
                 }
                 response_path_len = sprintf(response_path, "%s%s", here, strcmp(request_path, "/") == 0 ? "" : request_path);
                 response_path[response_path_len] = '\0';
-                char *qm = strrchr(response_path, '?');
-                if (qm != NULL) *qm = '\0';
             }
             fp = fopen(response_path, "rb");
             if (!fp) {
@@ -136,13 +134,14 @@ int main(int argc, char **argv)
             int header_len = sprintf(header,
                                      "HTTP/1.0 200 OK\r\n"
                                      "Content-Type: text/html; charset=utf-8\r\n"
+                                     "Cache-Control: no-store"
                                      "Content-Length: %zu\r\n"
                                      "\r\n",
                                      content_len);
             if (write(client, header, header_len) == -1) { perror("write"); close(client); vec_liberate(ls); free(content); closedir(dir); continue; }
             if (write(client, content, content_len) == -1) { perror("write"); close(client); vec_liberate(ls); free(content); closedir(dir); continue; }
             sprintf(here, "%s", response_path);
-            printf("here: %s\n", here);
+            printf("the directory here is: %s\n", here);
             vec_liberate(ls);
             if (!skip_index_check) fclose(fp);
             close(client);
