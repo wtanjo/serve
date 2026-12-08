@@ -14,3 +14,6 @@ gcc -o nob nob.c
 ./nob
 ```
 Modify [nob.c](./nob.c) to customize the compile command.
+
+## DESCRIPTION
+If run in a folder with a regular file index.html, it sends this html file via the port to the connected client; if run in a folder without it, it serves as a simple file explorer.
