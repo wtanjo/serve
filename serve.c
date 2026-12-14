@@ -31,6 +31,7 @@ char *content_type(const char *suffix)
     if (strcmp(suffix, ".jpeg") == 0) return "image/jpeg";
     if (strcmp(suffix, ".svg") == 0) return "image/svg";
     if (strcmp(suffix, ".ico") == 0) return "image/vnd.microsoft.icon";
+    if (strcmp(suffix, ".mp4") == 0) return "video/mp4";
     return "text/plain";
 }
 
